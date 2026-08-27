@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ダンジョン ランダム部屋 罠 戦利品ジェネレータ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #1a0a2e; }
+  .room-card { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); }
+</style>
+</head>
+<body class="min-h-screen text-gray-100">
+
+<div class="max-w-2xl mx-auto px-4 py-8">
+  <div class="text-center mb-8">
+    <div class="text-5xl mb-2" aria-hidden="true">🏰</div>
+    <h1 class="text-3xl font-bold text-yellow-300">ダンジョンジェネレータ</h1>
+    <p class="text-gray-400 text-sm mt-1">TRPG ダンジョンマスター支援ツール</p>
+  </div>
+
+  <!-- 設定 -->
+  <div class="bg-gray-900 bg-opacity-80 rounded-2xl p-5 mb-5 border border-purple-900">
+    <div class="grid grid-cols-2 gap-4 mb-4">
+      <div>
+        <label for="dungeonLevel" class="block text-sm font-medium text-gray-400 mb-1">ダンジョン深度</label>
+        <select id="dungeonLevel"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-yellow-500">
+          <option value="1">B1〜B3（初心者向け）</option>
+          <option value="2" selected>B4〜B7（中級者）</option>
+          <option value="3">B8〜B12（上級者）</option>
+          <option value="4">B13〜深淵（死の階層）</option>
+        </select>
+      </div>
+      <div>
+        <label for="roomCount" class="block text-sm font-medium text-gray-400 mb-1">生成部屋数</label>
+        <select id="roomCount"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-yellow-500">
+          <option value="1">1部屋</option>
+          <option value="3" selected>3部屋</option>
+          <option value="5">5部屋</option>
+        </select>
+      </div>
+    </div>
+    <button onclick="generateDungeon()" aria-label="ダンジョンを生成"
+      class="w-full bg-yellow-500 hover:bg-yellow-400 text-gray-900 font-bold py-3 rounded-xl transition text-lg">
+      ⚔️ ダンジョンを生成する
+    </button>
+  </div>
+
+  <div id="roomList" aria-live="polite" aria-label="生成されたダンジョン部屋一覧" class="space-y-4"></div>
+</div>
+
+<script>
+  function escapeHTML(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  const R = arr => arr[Math.floor(Math.random() * arr.length)];
+  const dice = (n, sides) => Array.from({length:n}, () => Math.floor(Math.random()*sides)+1).reduce((a,b)=>a+b,0);
+
+  const roomShapes = ['正方形','長方形','円形','L字型','T字型','六角形','不規則形','洞窟状'];
+  const roomSizes = ['極小（3×3m）','小（5×5m）','中（8×8m）','大（12×10m）','巨大（20×15m）'];
+  const atmosList = ['石壁に苔が生え湿気が漂う','腐った木材の臭いが充満','かすかに硫黄の臭いがする','焦げた跡が壁に残る','水が天井から滴り落ちる','古い血の臭いが鼻をつく','墓場のような静寂に包まれる','どこからか唸り声が聞こえる','壁に古代の文字が刻まれている','燭台が一本だけ燃え続けている'];
+
+  const traps = {
+    1: ['落とし穴（DC12 DEX・1d6落下ダメ）','毒矢射出装置（DC13 DEX・1d4+毒）','圧迫壁（気づかなければ1d6/ラウンド）','ドアに仕掛けられた電撃符（2d4電気）','床の液体に足を踏み入れると接着（移動不可）'],
+    2: ['消えない炎の輪（DC14 CON・3d6炎）','毒ガス噴射（DC14 CON・1d6毒+HP最大値低下）','落下石板（DC13 STR・2d6打撃+転倒）','テレポートトラップ（ランダム部屋に強制移動）','幻の床（実は穴・DC15 PER・2d6落下）'],
+    3: ['古代魔法陣（DC16 INT・1レベル吸収）','怨念の刃（DC15 WIS・3d6+呪い）','グラビティトラップ（重力反転・4d6）','腐食液噴射（装備品-2補正・2d8酸）','マインドコントロール符（DC16 WIS・敵に操作）'],
+    4: ['黒い太陽の刻印（DC18 STR・5d8壊死）','次元断裂（DC17 INT・別次元に飛ばされる）','死の宣告（DC18 CON・即死判定）','時間停止フィールド（1d4ラウンド行動不能）','霊魂収奪の間（DC18 WIS・霊魂分離）']
+  };
+
+  const monsters = {
+    1: ['ゴブリン×3（HP5各）','コボルド×4（HP4各）','スケルトン×2（HP13各）','腐敗したゾンビ×1（HP22）','巨大ネズミ×5（HP2各）','ダークバット群（HP1×8）'],
+    2: ['オーク戦士×2（HP15各）','フロストウルフ×1（HP30）','シャドウ（HP19・非物理耐性）','ミイラ（HP35・麻痺）','グリム×1（HP40・死の一撃）','石化蜘蛛×3（HP12各）'],
+    3: ['トロル（HP55・再生）','ネクロマンサー（HP32・アンデッド召喚）','ヴァンパイアスポーン（HP45・魅了）','火竜のハッチリング（HP65・炎）','マインドフレイア（HP50・精神攻撃）','デーモン将校（HP70・テレポート）'],
+    4: ['古竜（HP220・恐怖オーラ）','リッチ（HP165・呪文＋アンデッド軍）','ビーホルダー（HP150・目線攻撃10種）','タラスク（HP330・再生不可）','アビサルデーモン（HP185・混沌）','ゴッドスレイヤーゴーレム（HP280）']
+  };
+
+  const loot = {
+    1: ['銅貨×2d20','小さなルビー（10gp）','鉄製短剣+1','解毒薬×2','巻物：ライトx1','革製鎧（使用可能）'],
+    2: ['銀貨×3d20','緑のサファイア（50gp）','魔法の盾+1','回復ポーション×3','巻物：ファイアボールx1','+2矢筒（10本）'],
+    3: ['金貨×2d20','ダイヤモンド（200gp）','+2ロングソード','大回復ポーション×2','呪文書（5レベル呪文）','エルフ製軽鎧（+3）'],
+    4: ['白金貨×5d10','ドラゴンの鱗（500gp）','伝説の鎌「魂刈り」','不死身の秘薬×1','禁断の黒魔法書','神格の欠片（能力値+2）']
+  };
+
+  const chestTypes = ['木製の古い宝箱（鍵なし）','鉄板で補強された宝箱（DC12 鍵開け）','魔法錠の宝箱（DC16 魔法解除）','呪われた宝箱（開けると呪いが発動）','偽の宝箱（実はミミック）','神聖な祭壇箱（善属性のみ安全）'];
+
+  function generateRoom(level) {
+    const lv = parseInt(level);
+    const hasTrap = Math.random() < 0.6;
+    const hasMonster = Math.random() < 0.7;
+    const hasChest = Math.random() < 0.55;
+    const hasSecret = Math.random() < 0.3;
+
+    const shape = R(roomShapes);
+    const size = R(roomSizes);
+    const atmos = R(atmosList);
+    const exits = dice(1,4);
+
+    return {
+      shape, size, atmos, exits,
+      trap: hasTrap ? R(traps[lv]) : null,
+      monster: hasMonster ? R(monsters[lv]) : null,
+      chest: hasChest ? { type: R(chestTypes), loot: R(loot[lv]) } : null,
+      secret: hasSecret
+    };
+  }
+
+  function generateDungeon() {
+    const level = document.getElementById('dungeonLevel').value;
+    const count = parseInt(document.getElementById('roomCount').value);
+
+    const rooms = Array.from({length: count}, () => generateRoom(level));
+    const levelNames = { '1':'B1〜B3','2':'B4〜B7','3':'B8〜B12','4':'B13〜深淵' };
+
+    document.getElementById('roomList').innerHTML = rooms.map((r, i) => `
+      <div class="room-card rounded-2xl p-5 border border-purple-700" role="region" aria-label="部屋 ${i+1}">
+        <div class="flex items-center justify-between mb-3">
+          <div class="font-bold text-yellow-300 text-lg">部屋 ${i+1}</div>
+          <div class="text-xs text-purple-300">${levelNames[level]} ダンジョン</div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 mb-3 text-xs">
+          <div class="bg-purple-900 bg-opacity-50 rounded-lg p-2">
+            <div class="text-purple-400">形状</div>
+            <div class="font-semibold">${escapeHTML(r.shape)}</div>
+          </div>
+          <div class="bg-purple-900 bg-opacity-50 rounded-lg p-2">
+            <div class="text-purple-400">サイズ</div>
+            <div class="font-semibold">${escapeHTML(r.size)}</div>
+          </div>
+          <div class="bg-purple-900 bg-opacity-50 rounded-lg p-2">
+            <div class="text-purple-400">出口数</div>
+            <div class="font-semibold">${r.exits}方向</div>
+          </div>
+        </div>
+
+        <div class="text-xs text-gray-400 italic mb-3 bg-black bg-opacity-30 rounded-lg px-3 py-2">
+          雰囲気: 「${escapeHTML(r.atmos)}」
+        </div>
+
+        <div class="space-y-2 text-sm">
+          ${r.monster ? `
+          <div class="flex gap-2 items-start">
+            <span class="text-xl leading-none">⚔️</span>
+            <div><span class="text-red-300 font-semibold">遭遇:</span> <span class="text-gray-200">${escapeHTML(r.monster)}</span></div>
+          </div>` : `<div class="text-gray-600 text-xs">⚔️ 遭遇なし（安全）</div>`}
+
+          ${r.trap ? `
+          <div class="flex gap-2 items-start">
+            <span class="text-xl leading-none">⚠️</span>
+            <div><span class="text-yellow-300 font-semibold">罠:</span> <span class="text-gray-200">${escapeHTML(r.trap)}</span></div>
+          </div>` : `<div class="text-gray-600 text-xs">⚠️ 罠なし</div>`}
+
+          ${r.chest ? `
+          <div class="flex gap-2 items-start">
+            <span class="text-xl leading-none">📦</span>
+            <div>
+              <span class="text-blue-300 font-semibold">宝箱:</span> <span class="text-gray-200">${escapeHTML(r.chest.type)}</span><br>
+              <span class="text-yellow-400 text-xs ml-0">中身: ${escapeHTML(r.chest.loot)}</span>
+            </div>
+          </div>` : `<div class="text-gray-600 text-xs">📦 宝箱なし</div>`}
+
+          ${r.secret ? `
+          <div class="flex gap-2 items-start">
+            <span class="text-xl leading-none">🔍</span>
+            <div><span class="text-green-300 font-semibold">隠し扉:</span> <span class="text-gray-200">DC${8+parseInt(level)*2} PER — 壁に隠された通路</span></div>
+          </div>` : ''}
+        </div>
+      </div>`).join('');
+  }
+
+  generateDungeon();
+</script>
+</body>
+</html>
